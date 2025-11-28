@@ -9,12 +9,17 @@ After [commit 0dc4dc47](https://github.com/FailureToLoad/homelab-cluster/commit/
 This is purely because I don't like storing sensitive information in env variables. If this is overkill or you're on an OS that can't support keyring storage, just update the [local](https://github.com/FailureToLoad/homelab-cluster/blob/main/homelabtools/local/keyring.go) package in homelabtools such that the get and set funcs operate against whatever your preferred value reference pattern is.
 
 - At least two rpi5's
+
+I run a cluster with one 16gb and three 8gb rpi5's. [According to talos documentaion](https://docs.siderolabs.com/talos/v1.10/getting-started/system-requirements#recommended), my setup is very much overkill.
+ 
 - [talosctl](https://docs.siderolabs.com/talos/v1.11/getting-started/talosctl)
 - [kubectl](https://kubernetes.io/docs/reference/kubectl/)
 - An azure subscription (or a friend with one)
 - [azureCLI](https://learn.microsoft.com/en-us/cli/azure/)
 
 The last two requirements are very optional and just depend on how you're going to store secrets. The external secrets operator can be configured for [many different types of secret stores](https://external-secrets.io/latest/provider/aws-secrets-manager/).
+
+Note that I'm not choosing azure keyvault for some kind of secret advantage or preference, I just get dev credits for azure and figured why not make use of them.
 
 ## Prep/Comments
 
