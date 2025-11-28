@@ -1,6 +1,4 @@
-Commits 2-8 of this repo can be followed as a step by step guide for standing up your cluster if you walk the history commit by commit. The readme will also be contextualized for the commit you're working from. 
-
-After [commit 0dc4dc47](https://github.com/FailureToLoad/homelab-cluster/commit/0dc4dc474c53dd757508c1c8af8524df78a7bb6d), ArgoCD should be stood up and configured. One important change I would make is to implement waves much earlier than I did.
+Commits 2-8 of this repo can be followed as a step by step guide for standing up your cluster if you walk the history commit by commit. The readme will also be contextualized for the commit you're working from with the exception of commit 8. No reason there, just a very smooth brained moment in not updating the readme when I committed that one combined with being too lazy to rebase and fix it.
 
 ## Requirements
 
@@ -12,12 +10,14 @@ This is purely because I don't like storing sensitive information in env variabl
 
 I run a cluster with one 16gb and three 8gb rpi5's. [According to talos documentaion](https://docs.siderolabs.com/talos/v1.10/getting-started/system-requirements#recommended), my setup is very much overkill.
  
+- go v1.25 or higher
+- [make](https://man7.org/linux/man-pages/man1/make.1.html)
 - [talosctl](https://docs.siderolabs.com/talos/v1.11/getting-started/talosctl)
 - [kubectl](https://kubernetes.io/docs/reference/kubectl/)
 - An azure subscription (or a friend with one)
 - [azureCLI](https://learn.microsoft.com/en-us/cli/azure/)
 
-The last two requirements are very optional and just depend on how you're going to store secrets. The external secrets operator can be configured for [many different types of secret stores](https://external-secrets.io/latest/provider/aws-secrets-manager/).
+The azure requirements are very optional and just depend on how you're going to store secrets. The external secrets operator can be configured for [many different types of secret stores](https://external-secrets.io/latest/provider/aws-secrets-manager/). If you opt not to use azure then you can skip setting up the key vault and you'll need to make sure you configure external-secrets with your chosen secret manager.  
 
 Note that I'm not choosing azure keyvault for some kind of secret advantage or preference, I just get dev credits for azure and figured why not make use of them.
 
