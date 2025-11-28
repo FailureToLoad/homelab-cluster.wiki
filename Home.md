@@ -10,7 +10,6 @@ This repo came about by following [this very helpful series of blog posts](https
 - [azureCLI](https://learn.microsoft.com/en-us/cli/azure/what-is-azure-cli?view=azure-cli-latest)
 - [talosctl](https://docs.siderolabs.com/talos/v1.9/reference/cli)
 - [kubectl](https://kubernetes.io/docs/reference/kubectl/)
-- [kubesource](https://github.com/artuross/kubesource)
 
 Note that I'm not choosing azure keyvault for some kind of secret advantage or preference, I just get dev credits for azure and figured why not make use of them.  
 
