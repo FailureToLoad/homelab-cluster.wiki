@@ -7,14 +7,14 @@ I have a few side projects I want to expose to the internet, just tools for maki
 ```mermaid
 flowchart LR
 
-request -> cloudflare
-cloudflare -> |tunnel|cloudflared
+request --> cloudflare
+cloudflare --> |tunnel|cloudflared
 
 subgraph Cluster
-    cloudflared(cloudflared) -> traefik
-    traefik ->|ingress route 1| S1(service 1)
-    traefik -> |ingress route 2|S2(service 2)
-    traefik -> |ingress route N|SN(service N)
+    cloudflared --> traefik
+    traefik -->|ingress route 1| S1(service 1)
+    traefik --> |ingress route 2|S2(service 2)
+    traefik --> |ingress route N|SN(service N)
 end
 ```
 
