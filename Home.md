@@ -26,4 +26,4 @@ Within the cluster-appset.yaml I set up git generators for each directory so I c
 
 I still need to work out renaming the namespaces within the cluster to align to their tier. Its confusing for everything to be core, I'd want cilium and external secrets to be in platform-cilium and platform-secrets namespaces.  
 
-I also would NOT recommend doing this change with an already established cluster, it was a nightmare.
+I also would NOT recommend doing this change with an already established cluster, it was not fun.
