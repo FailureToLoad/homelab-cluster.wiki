@@ -8,6 +8,7 @@ For exposing apps to the open internet (please be careful) read the [[Exposing H
 
 ### 2025.12.03
 
+#### Namespace Oriented ArgoCD Applications
 I was getting frustrated with having a meta app (bootstrap) in my ArgoCD applications list since it was constantly being synced in the wrong order.
 
 I sat down and worked through a thought experiment of moving to a namespace oriented structure, where each app in ArgoCD would represent a namespace instead of a service or application. Late night motivation turned into an ungodly nightmare of a commit but eventually I got it correct. I prefer this structure a lot, its nice to click on a namespace to see all of the components that make it up and the order they'll deploy in.  
