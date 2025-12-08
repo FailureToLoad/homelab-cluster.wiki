@@ -1,32 +1,24 @@
-Commits 2-8 of this repo can be followed as a step by step guide for standing up your cluster if you walk the history commit by commit. The readme will also be contextualized for the commit you're working from with the exception of commit 8. No reason there, just a very smooth brained moment in not updating the readme when I committed that one combined with being too lazy to rebase and fix it.
+Commits 2-10 of this repo can be followed as a step by step guide for standing up your cluster if you walk the history commit by commit.  
+
+I use [Bitwarden Secrets Manager](https://bitwarden.com/products/secrets-manager/) for secret storage. It's free for small projects and integrates well with external-secrets.  
+
+My cluster consists of four raspberry pi 5's (8gb x3, 16gb x1). This is overkill honestly but I have them so why not. I run them in an HA configuration with three tainted control plane nodes and one dedicated worker.  
 
 ## Requirements
 
-- A linux repo that supports `secret-tool`
-
-This is purely because I don't like storing sensitive information in env variables. If this is overkill or you're on an OS that can't support keyring storage, just update the [local](https://github.com/FailureToLoad/homelab-cluster/blob/main/homelabtools/local/keyring.go) package in homelabtools such that the get and set funcs operate against whatever your preferred value reference pattern is.
-
 - At least two rpi5's
-
-I run a cluster with one 16gb and three 8gb rpi5's. [According to talos documentaion](https://docs.siderolabs.com/talos/v1.10/getting-started/system-requirements#recommended), my setup is very much overkill.
- 
-- go v1.25 or higher
-- [make](https://man7.org/linux/man-pages/man1/make.1.html)
-- [talosctl](https://docs.siderolabs.com/talos/v1.11/getting-started/talosctl)
+- [talosctl](https://docs.siderolabs.com/talos/v1.9/reference/cli)
 - [kubectl](https://kubernetes.io/docs/reference/kubectl/)
-- An azure subscription (or a friend with one)
-- [azureCLI](https://learn.microsoft.com/en-us/cli/azure/)
-
-The azure requirements are very optional and just depend on how you're going to store secrets. The external secrets operator can be configured for [many different types of secret stores](https://external-secrets.io/latest/provider/aws-secrets-manager/). If you opt not to use azure then you can skip setting up the key vault and you'll need to make sure you configure external-secrets with your chosen secret manager.  
-
-Note that I'm not choosing azure keyvault for some kind of secret advantage or preference, I just get dev credits for azure and figured why not make use of them.
+- [flux](https://fluxcd.io/flux/installation/)
 
 ## Prep/Comments
 
-As of today (2025.11.21) the 10.7 cluster image from the talos-rpi5 repo is stable.
+I got pretty tired of having to patch my nodes after deploying them, so I set up an actions workflow to just created the ready-to-use base image. Check my [releases page](https://github.com/FailureToLoad/homelab-cluster/releases/) for base images that already have the [linux-tools](github.com/siderolabs/extensions/pkgs/container/util-linux-tools) and [iscsi-tools](https://github.com/siderolabs/extensions/pkgs/container/util-linux-tools) extensions installed.  
+
+I also updated my bootstrapper program to embed the cilium manifest. This means when you apply configs you'll automatically start with cilium instead of having to do a fast-follow to patch it in.  
 
 ```bash
-wget https://github.com/talos-rpi5/talos-builder/releases/download/v1.10.7-rpi5/metal-arm64.raw.zst
+wget https://github.com/FailureToLoad/homelab-cluster/releases/download/v1.11.5-1/metal-arm64.raw.zst
 unzstd metal-arm64.raw.zst
 ```
 
@@ -35,60 +27,10 @@ Flash it to all the devices. Note - remember to use lsblk to check for which dri
 For flashing an NVME make sure your pi has it set as a boot option first. After that you don't have to do anything fancy, just toss it into an external enclosure, connect it to whichever system is going to be controlling your talos cluster, and flash it as though it was a usb device. I use this [pluggable m2 enclosure](https://a.co/d/h8ynbUA).  
 
 ```bash
-sudo dd if=metal-arm64.raw of=/dev/sda bs=4M status=progress conv=fsync
+sudo dd if=metal-arm64.raw of=/dev/sdx bs=4M status=progress conv=fsync
 ```
 
-[You can use kustomize directly](https://www.reddit.com/r/kubernetes/comments/1o1owch/comment/njc8ske/?utm_source=share&utm_medium=web3x&utm_name=web3xcss&utm_term=1&utm_content=share_button) instead of kubesource, but I found kubesource to be pretty convenient.
-
-Also, I'm aware that the usage of the go-keyring isn't correct since I'm setting the user attribute to a random key, but its working fine for me at the moment so I'm quite ready to fix it.  
-
-## Azure Setup - [commit 6bc6ad2](https://github.com/FailureToLoad/homelab-cluster/commit/6bc6ad2563ac5ec5aec8efa49f9569cc19450be1)
-
-### Prerequisites
-
-Before running any commands, ensure you have:
-
-1. **Azure CLI installed and authenticated**:
-
-   ```bash
-   az login
-   ```
-
-2. **Required environment variables**:
-
-   ```bash
-   export AZURE_SUBSCRIPTION_ID="your-subscription-id"
-   export AZURE_TENANT_ID="your-tenant-id"
-   ```
-
-   You can find your subscription ID and tenant ID with:
-
-   ```bash
-   az account show --query "{subscriptionId:id, tenantId:tenantId}" -o json
-   ```
-
-### Create Azure Infrastructure
-
-Fill out all the environment details in `homelabtools/cmd/vaultmaker/main.go`
-
-Run `vaultmaker` to create the Resource Group, Key Vault, and Service Principal:
-
-```bash
-make vaultmaker
-```
-
-This will check for and create any missing resources:
-
-- Resource group
-- Azure Key Vault
-- Service principal
-- Key Vault RBAC role assignments for the service principal
-- Credentials stored in gnome keyring
-
-If the Key Vault name is already taken globally, you'll be prompted to enter a new name.  
-The service principal credentials are stored in your local keyring.  
-
-## Cluster Configuration - [commit d6616e9](https://github.com/FailureToLoad/homelab-cluster/commit/d6616e955b347f3d5e7b71c808c706eb8adda37e)
+## Cluster Configuration - [commit 5a7c33b](https://github.com/FailureToLoad/homelab-cluster/commit/5a7c33befc4f8fc1dcdd97a68c142a343defc857)
 
 References
 
@@ -96,7 +38,7 @@ References
 
 ### Generate Machine Configurations
 
-Customize the node definitions in `homelabtools/cmd/configmaker/main.go`, then run `make talosconfigs`. If for some reason you need to overwrite the stored config instead of retrieving what exists, run `make freshtalosconfigs`.
+Customize the node definitions in `bootstrapper/main.go`, then run `make bootstrap`. The values with be stored at `~/.talos/cluster.json` and re-used until deleted. This allows for regenerating configs to modify values without overwriting certs. If you don't change `bootstrapper/main.go` you will end up with my 3x control plane 1x worker config.
 
 ### First Time Setup
 
@@ -104,195 +46,158 @@ Run for each config, matching it to its IP.
 
 ```bash
 cd ~/.talos
-talosctl apply-config \
-  --nodes "NODE_IP" \
-  --endpoints "NODE_IP" \
-  --file "./CONFIG_FILE_NAME.YAML" \
-  --insecure
+talosctl apply-config --nodes "NODE_IP" --endpoints "NODE_IP" --file "./CONFIG_FILE_NAME.YAML" --insecure
 ```
 
-Then bootstrap the cluster and generate the kube config.  
+After all control-plane configs are applied, bootstrap the cluster once against a single control-plane node (do not repeat on other CPs). Then generate a kubeconfig that targets all control-plane endpoints (or your VIP) so kubectl keeps working if one node is down. I'm using made up IPs as an example here:  
 
 ```bash
-talosctl bootstrap --nodes "CONTROL_PLANE_IP"
-talosctl kubeconfig --nodes "CONTROL_PLANE_IP"
+talosctl bootstrap --nodes "192.168.5.1" --endpoints "192.168.5.1"
+talosctl kubeconfig --nodes "192.168.5.1" --endpoints "192.168.5.1,192.168.5.3"
 ```
 
-## Deploy initial config
-
-References
-
-- [Part 2 of artuross's blog series](https://rcwz.pl/2025-10-08-adding-cilium-to-talos-cluster/)
-
-The cluster will be in a semi-broken state until we deploy cilium. The alternative would have been to deploy with flannel and kubeproxy, then upgrade and rip them out. Either approach is fine, I just prefer this one.  
-
-Run `make ciliumsecrets` to generate the initial secrets for clilum.  
-Run `make cilium` to perform the following actions:
-
-1. Deploy namespaces with secrets
-1. Deploy Cilium CNI with kube-proxy replacement
-1. Wait for the rollout to complete with a 2 minute timout
-
-Verify the cluster is healthy:
+Once bootstrapped, set Talos to talk to all control planes (or your control-plane VIP) for day-to-day commands:
 
 ```bash
-kubectl get nodes
+talosctl config endpoints "192.168.5.1" "192.168.5.3"
 ```
 
-All nodes should remain Ready with Cilium now handling CNI and service proxying.
+For convenience, I keep a `Makefile` in my .talos directory. That's mostly because I have a tendency to tinker and subsequently ruin my cluster when the urge strikes me.
 
-### Update Node Image
+```Makefile
+.PHONY: batman nightwing redhood robin setup batman-update nightwing-update redhood-update robin-update update bootstrap
 
-Before getting too far along, we should update the nodes with an image that has iscsi-tools and linux-tools.  
+batman:
+ @echo "Applying config to batman (control plane) at $$NODE1..."
+ talosctl apply-config --nodes "$$NODE1" --endpoints "$$NODE1" --file "./dm-homelab-batman-controlplane.yaml" --insecure
 
-The iscsi-tools extension is required for services capable of mounting PVCs, like longhorn.  
+nightwing:
+ @echo "Applying config to nightwing (control plane) at $$NODE2..."
+ talosctl apply-config --nodes "$$NODE2" --endpoints "$$NODE2" --file "./dm-homelab-nightwing-controlplane.yaml" --insecure
+ 
+redhood:
+ @echo "Applying config to redhood (control plane) at $$NODE3..."
+ talosctl apply-config --nodes "$$NODE3" --endpoints "$$NODE3" --file "./dm-homelab-redhood-controlplane.yaml" --insecure
 
-The linux-tools extension just provides common linux CLI tools.
+robin:
+ @echo "Applying config to robin (worker) at $$NODE4..."
+ talosctl apply-config --nodes "$$NODE4" --endpoints "$$NODE4" --file "./dm-homelab-robin-worker.yaml" --insecure
 
-The workflow in this repo builds this image and publishes it as a package.  
+bootstrap:
+ @echo "30 second grace period"
+ sleep 30
+ @echo "Bootstrapping etcd on batman..."
+ talosctl bootstrap --nodes "$$NODE1" --endpoints "$$NODE1"
+ @echo "10 second grace period"
+ sleep 10
+ @echo "Configuring kubeconfig and endpoints..."
+ talosctl kubeconfig --nodes "$$NODE1" --endpoints "$$NODE1,$$NODE2,$$NODE3"
+ talosctl config endpoints "$$NODE1" "$$NODE2" "$$NODE3"
+ @echo "Cluster bootstrapped"
+ @echo "Check cluster health with: talosctl health"
 
-Note that when I ran the upgrade, it looked to have failed part-way through with the below error, but after the machine restarted I saw it had the correct extensions.  
+setup: batman nightwing redhood robin bootstrap
+
+batman-update:
+ @echo "Applying config to batman (control plane) at $$NODE1..."
+ talosctl apply-config --nodes "$$NODE1" --endpoints "$$NODE1" --file "./dm-homelab-batman-controlplane.yaml" 
+
+nightwing-update:
+ @echo "Applying config to nightwing (control plane) at $$NODE2..."
+ talosctl apply-config --nodes "$$NODE2" --endpoints "$$NODE2" --file "./dm-homelab-nightwing-controlplane.yaml" 
+ 
+redhood-update:
+ @echo "Applying config to redhood (control plane) at $$NODE3..."
+ talosctl apply-config --nodes "$$NODE3" --endpoints "$$NODE3" --file "./dm-homelab-redhood-controlplane.yaml" 
+
+robin-update:
+ @echo "Applying config to robin (worker) at $$NODE4..."
+ talosctl apply-config --nodes "$$NODE4" --endpoints "$$NODE4" --file "./dm-homelab-robin-worker.yaml" 
+
+update: batman-update nightwing-update redhood-update robin-update
+ @echo "Update commands issued"
+```
+
+## Cert Manager - [commit ca54b32](https://github.com/FailureToLoad/homelab-cluster/commit/ca54b32831f8139ac159ccf17f3757c4d4981cf2)
+
+At this point in the setup process the certs that cilium uses aren't really accessible due to being deployed by the inline manifest. We want cert-manager to handle them since it can perform automated renewal of TLS certs before they expire. I'm also just not a fan of managing raw certs.
+
+Refer to the linked commit for the real setup steps. It has a make command for doing the following actions:
+
+1. Deploy cert manager
+1. Annotate the previously inline cilium secrets
+1. Annotate the previously inline hubble secrets
+1. Deploy a cluster issuer resource for cilium's certs which uses the annotations to give cert-manager ownership going forward 
+
+## External Secrets - [commit 249271e](https://github.com/FailureToLoad/homelab-cluster/commit/249271e0106d3b4815176278dd9c6d6075bf1ac7)
+
+I previously was using azure keyvault but it caused me to spend a bit too much time in Entra ID than I wanted for a hobby. I moved over to Bitwarden Secret Manager instead. Its exactly the tool I want for a hobby project - stores secrets, allows controls access rights to those secrets based on machine or user.
+
+### Vault Setup
+
+Before running any commands, ensure you have the bitwarden secrets manager CLI installed.
+
+[Relevant docs are here](https://bitwarden.com/help/secrets-manager-cli/)
+
+Since I'm on linux I'll give the short and sweet details.
+
+- Go to the [releases page](https://github.com/bitwarden/sdk-sm/releases) of their github repo and download the latest `unknown-linux-gnu` zip that matches your architecture. For me that was `bws-x86_64-unknown-linux-gnu-1.0.0.zip`.
+- It just contains the executable, extract or move it to `~/.local/bin` and ensure `~/.local/bin` is in the path variable of your bashrc/zprofile/whateverfile
+
+For now you should make the following on the secret manager website.
+
+1. A project.
+1. A machine account.
+1. A test secret. I called mine testsecret with a value of 'secret value'.
+
+Make the project first, then jot down its UUID.  
+Make the machine account next and jot down its access token. Make sure to
+associate the machine account with the project.  
+After the machine account exists, click on it and go to the config tab. Jot down the org id.
+
+Set them in your `.bashrc`
 
 ```bash
-sequence error: sequence failed: error running phase 9 in upgrade sequence: task 1/1: failed, task "upgrade" failed: exit code 1
+export BWS_ACCESS_TOKEN=""
+export BWS_PROJECT_ID=""
+export BWS_ORG_ID=""
 ```
 
-Upgrade the control plane first.  
+Source your bashrc or open a new terminal, then run the make command from the commit to deploy it. This one caused me a lot of back and forth when I was redoing my cluster so don't be surprised if I goofed in codifying a manual step.  
+
+### Verify External Secrets
+
+Run the following in terminal to connect an external secret to your test secret
 
 ```bash
-talosctl upgrade --image ghcr.io/failuretoload/talos-rpi5:custom --nodes $CONTROL_PLANE
-```
-
-Once it restarts, check that it has the correct extensions.
-
-```bash
-talosctl get extensions --nodes $CONTROL_PLANE
-```
-
-Repeat the process of upgrade -> verify for all control plane nodes before moving on to workers.  
-
-Upgrade the the worker.
-
-```bash
-talosctl upgrade --image ghcr.io/failuretoload/talos-rpi5:custom --nodes $WORKER
-```
-
-And check that the worker has the right extensions.
-
-```bash
-talosctl get extensions --nodes $WORKER
-```
-
-Again, repeat this process for all worker nodes.
-
-## External Secrets Setup - [commit c79e408](https://github.com/FailureToLoad/homelab-cluster/commit/c79e4082bca00fda6fa0a2e0a6147a7e8dcf98d9)
-
-The External Secrets Operator syncs secrets from Azure Key Vault to Kubernetes.
-
-### ClusterSecretStore Configuration
-
-The `ClusterSecretStore` connects External Secrets to Azure Key Vault using Service Principal authentication.  
-
-Run `az account show --query tenantId -o tsv` to fetch your tenantID and use it to update `cluster/apps/external-secrets/azure-keyvault.yaml`.
-
-```yaml
+cat <<EOF | kubectl apply -f -
 apiVersion: external-secrets.io/v1
-kind: ClusterSecretStore
+kind: ExternalSecret
 metadata:
-  name: azure-keyvault
+  name: testsecret
+  namespace: default
 spec:
-  provider:
-    azurekv:
-      vaultUrl: "https://your-vault-name.vault.azure.net"
-      authType: ServicePrincipal
-      tenantId: "your-tenant-id-here"  
-      authSecretRef:
-        clientId:
-          name: azure-secret
-          namespace: core-external-secrets
-          key: client-id
-        clientSecret:
-          name: azure-secret
-          namespace: core-external-secrets
-          key: client-secret
+  refreshInterval: 1h
+  secretStoreRef:
+    name: bitwarden-secrets
+    kind: ClusterSecretStore
+  target:
+    name: testsecret
+  data:
+  - secretKey: value
+    remoteRef:
+      key: testsecret
+EOF
 ```
+Use these commands after it deploys to carry out verification.
 
-Note that mine has the tenant as a secret too more for paranoia's sake more than any real world requirement.  
+| Command | Reason | Desired Result |
+|---------|--------|----------------|
+| `kubectl get externalsecret testsecret -n default` | Verify sync status | SecretSynced condition shows True |
+| `kubectl get secret testsecret -n default -o jsonpath='{.data.value}' \| base64 -d` | View secret value | Outputs the value of the secret you set |
+| `kubectl delete externalsecret testsecret -n default` | Cleanup test value | ExternalSecret removed |
 
-### Deploy Cluster Secret Store
-
-Run `make azuresecrets` from the repo root to generate/fetch the service principal creds the operator needs to connect to the keyvault.  
-Run `make external-secrets` to deploy the external secrets operator to the cluster.
-
-### Verify Setup
-
-Check that the ClusterSecretStore is valid:
-
-```bash
-kubectl get clustersecretstore azure-keyvault
-```
-
-Should show `STATUS: Valid` and `READY: True`.
-
-### External Secrets Troubleshooting
-
-If ExternalSecrets show `SecretSyncedError`:
-
-1. Check ClusterSecretStore status:
-
-   ```bash
-   kubectl get clustersecretstore azure-keyvault -o yaml
-   ```
-
-2. Verify service principal credentials:
-
-   ```bash
-   kubectl get secret azure-secret -n core-external-secrets -o yaml
-   ```
-
-3. Check operator logs:
-
-   ```bash
-   kubectl logs -n core-external-secrets deployment/external-secrets --tail=50
-   ```
-
-## Cert Manager Setup - [commit c9b1476](https://github.com/FailureToLoad/homelab-cluster/commit/c9b14769099ad5d247174a332210bfefd2968499)
-
-Applying cert manager is a lot more hands off than the rest because we only need it for self-signed cluster certs.  
-
-Just run `make cert-manager`.  
-
-If you run into this error:
-
-```bash
-Error from server (InternalError): Internal error occurred: failed calling webhook "webhook.cert-manager.io": failed to call webhook: Post "https://cert-manager-webhook.core-cert-manager.svc:443/validate?timeout=30s": dial tcp xx.xx.xx.xx:443: connect: operation not permitted
-```
-
-It means the issuers were applied too soon after the cert manager was launched, relaunching the issuers should remedy the problem.  
-
-```bash
-kubectl apply -k cluster/apps/cert-manager/issuers --server-side
-```
-
-## Connect Cilium to Cert Manager - [commit 58e035e](https://github.com/FailureToLoad/homelab-cluster/commit/58e035ebef8d14751df6a0d7cacb78b6e5223ffe)
-
-Now that cert manager is live this commit changes how cilium sources it secrets. Just run `make cilium` to deploy the changes.
-
-After it deploys you can verify by running `kubectl get certificates -n core-cilium`.
-
-The output should look like this.  
-
-```bash
-NAME                        READY   SECRET                      
-hubble-relay-client-certs   True    hubble-relay-client-certs   
-hubble-server-certs         True    hubble-server-certs         
-```
-
-The old secrets will still exist in the cluster. Run `kubectl delete secret cilium-ca -n core-cilium` to drop them.  
-
-Verify by running `kubectl get secrets -n core-cilium`. You should just see the `hubble-relay-client-certs` and `hubble-server-certs` secrets.
-
-## Tailscale Operator Setup - [commit cf4e67b](https://github.com/FailureToLoad/homelab-cluster/commit/cf4e67b10ded4024f3dfeb3b94830c787d005461)
+## Tailscale Operator Setup - [commit 1629fe8](https://github.com/FailureToLoad/homelab-cluster/commit/1629fe8a9ffe51735fc7bba133093ce7cd573099)
 
 The Tailscale Kubernetes Operator enables secure access to cluster services over your tailnet.
 
@@ -319,32 +224,28 @@ Before deploying the operator, you need to create OAuth credentials in your Tail
    - **Scopes**: `Devices -> Core` (read,write), `Keys -> Auth Keys` (read,write)
    - **Tags**: `tag:k8s-operator`
 
-1. Store OAuth credentials in Azure Key Vault:
+1. Store OAuth credentials in Bitwarden Secrets Manager:
 
-   ```bash
-   az keyvault secret set --vault-name your-vault-name --name tailscale-oauth-client --value "YOUR_CLIENT_ID"
-   az keyvault secret set --vault-name your-vault-name --name tailscale-oauth-secret --value "YOUR_CLIENT_SECRET"
-   ```
+Store the client id as `tailscale-oauth-client`  
+Store the client secret as `tailscale-oauth-secret`  
 
 ### Deploy Tailscale Operator
 
-Run `make tailscale`.  
+Tailscale is deployed automatically by Flux after external-secrets is ready.
 
-The operator is deployed as part of the bootstrap process:
+To check status:
 
-This deploys:
-
-1. Tailscale operator CRDs
-2. Operator deployment with proper RBAC
-3. ExternalSecret to sync OAuth credentials from Azure Key Vault
-4. Cilium socket bypass configuration for kube-proxy replacement mode
+```bash
+flux get helmrelease tailscale-operator -n tailscale
+kubectl get pods -n tailscale
+```
 
 ### Verify Tailscale Deployment
 
 Check that the operator is running:
 
 ```bash
-kubectl get pods -n core-tailscale
+kubectl get pods -n tailscale
 ```
 
 The operator pod should show `Running` status.
@@ -360,27 +261,26 @@ If the operator fails to start:
 1. Check operator logs:
 
    ```bash
-   kubectl logs -n core-tailscale deployment/operator --tail=50
+   kubectl logs -n tailscale deployment/operator --tail=50
    ```
 
-2. Common errors:
-   - **"API token invalid" (401)**: OAuth credentials are incorrect. Verify secrets in Azure Key Vault match your Tailscale OAuth client
+2. Errors I personally ran into:
+   - **"API token invalid" (401)**: OAuth credentials are incorrect. Verify secrets in secrets manager match your Tailscale OAuth client
    - **"Permission denied"**: OAuth client missing required scopes (`Devices Core`, `Auth Keys`)
    - **"Tag not found"**: ACL tags not configured in tailnet policy file
 
 3. Verify OAuth secret:
 
    ```bash
-   kubectl get externalsecret -n core-tailscale
-   kubectl get secret operator-oauth -n core-tailscale -o jsonpath='{.data.client_id}' | base64 -d
+   kubectl get externalsecret -n tailscale
+   kubectl get secret operator-oauth -n tailscale -o jsonpath='{.data.client_id}' | base64 -d
    ```
 
-4. Refresh secrets after updating Key Vault:
+4. Refresh secrets after updating Bitwarden:
 
    ```bash
-   kubectl delete externalsecret tailscale-operator-oauth -n core-tailscale
-   kubectl apply -f core/apps/tailscale/operator-oauth.yaml
-   kubectl rollout restart deployment/operator -n core-tailscale
+   kubectl annotate externalsecret -n tailscale operator-oauth force-sync=$(date +%s) --overwrite
+   kubectl rollout restart deployment/operator -n tailscale
    ```
 
 If the operator isn't appearing in your tailnet:
@@ -400,127 +300,90 @@ podAnnotations:
 
 This enables socket load balancer bypass in the operator's pod namespace, required for Tailscale ingress and egress services to work correctly with Cilium.
 
-## ArgoCD Setup - [commit e340898](https://github.com/FailureToLoad/homelab-cluster/commit/e34089847b8744bb43306c4d8f21d73aa495fd4e)
+## Flux GitOps Bootstrap - [commit a505471](https://github.com/FailureToLoad/homelab-cluster/commit/a50547154e95a4c5ab0ee27d7433b48ad87451c0)
 
-ArgoCD provides GitOps continuous deployment for the cluster. It's deployed with authentication disabled and exposed only via Tailscale for secure private access.
+This cluster uses [Flux](https://fluxcd.io/) for GitOps-based management. All applications are defined as HelmReleases and managed declaratively. The linked commit is also the point in the history where I clean out the Makefile of manual deploy commands to reinforce that we want flux to handle all deploy processes.
 
-After configuring ArgoCD in the next step, cluster updates will be handled via comits to the repo. Argo will keep the cluster synced with the state of the repo's manifests. No more make commands.
+### Bootstrap Flux
 
-### Secret Management
+Run `make flux-bootstrap` from the repo root. This will:
 
-ArgoCD requires github ssh creds to be stored in Azure Key Vault as individual flattened keys (not JSON):
+1. Create required secrets from environment variables
+2. Install Flux components to the cluster
+3. Create a deploy key for the Git repository
+4. Configure Flux to sync from the `cluster/` directory
 
-- `github-ssh-privatekey` - SSH private key for Git repos
+You'll need a GitHub personal access token (classic) with `repo` scope. Create one at [GitHub Settings > Developer settings > Personal access tokens](https://github.com/settings/tokens).
 
-- `github-ssh-publickey` - SSH public key for Git repos
-
-Generate these secrets with `./scripts/make-github-ssh.sh`, then add the generated SSH public key to your GitHub account for repository access.
-
-### Deploy ArgoCD
-
-Run `make argocd` to stand up a blank instance of argo.  
-
-### Verify Deployment
-
-Check that all pods are running:
+Alternatively, run manually:
 
 ```bash
-
-
-kubectl get pods -n core-argocd
-
-
+export GITHUB_TOKEN=<your-github-token>
+make pre-secrets
+flux bootstrap github \
+  --owner=FailureToLoad \
+  --repository=homelab-cluster \
+  --branch=main \
+  --path=./cluster \
+  --personal
 ```
 
-All pods should show `Running` status. If `argocd-server` is in `CrashLoopBackOff`, it likely started before secrets were synced. Restart it:
+### Verify Flux Status
 
 ```bash
-
-
-kubectl rollout restart deployment/argocd-server -n core-argocd
-
-
+flux get all
+flux get kustomizations
+flux get helmreleases -A
 ```
 
-### Access ArgoCD UI
+### Migrate Existing Apps
 
-The `cluster/apps/argocd/ingress.yaml` file defines how ArgoCD's UI is exposed over your tailnet.  
+I probably should have gotten Flux set up asap rather than wait this long. Flux gets deployed with an extremely small set of apps to prevent overwhelming it. I had to progressively migrate each app after I confirmed it was healthy.
 
-The most important bit in there is the host name in the tls section. You'll see a new machine with this name in your tailscale admin dash. It's also the subroute you'll access it through, e.g. `argocd.yourtailnet.ts`  
+- [Cert Manager](https://github.com/FailureToLoad/homelab-cluster/commit/b3c85b0cf9b43179b7a932a85345f4f729c12a85)
+- [Cilium](https://github.com/FailureToLoad/homelab-cluster/commit/c10a5857b7e649ef4761e8b652301bcba26fe0bb) and save yourself a headache by applying [this fix](https://github.com/FailureToLoad/homelab-cluster/commit/834dba043760af69046c7725ccc20a1e2949d8eb) BEFORE you break the cert-manager/cilium association like I did. This is probably the right point to also [add the health checks I noticed were missing](https://github.com/FailureToLoad/homelab-cluster/commit/3cafba54d13672c61445ed154a67dd1090868874).
+- [External Secrets](https://github.com/FailureToLoad/homelab-cluster/commit/14f64a5083d3cfa7ff2f9e3c45097531ca7b48ce)
+- [Tailscale](https://github.com/FailureToLoad/homelab-cluster/commit/0e9460504c670dcf7015bc39a68af3c4b0529853)
 
-### ArgoCD Troubleshooting
+Flux manages applications via dependencies defined in `cluster/flux-system/apps.yaml`. After migration the order should be:
 
-If ExternalSecrets fail to sync:
-
-1. Verify ClusterSecretStore is ready (see External Secrets Setup section)
-
-2. Check that secrets exist in Azure Key Vault:
-
-   ```bash
-
-
-   az keyvault secret list --vault-name your-vault-name --query "[?contains(name, 'argocd') || contains(name, 'github')]"
-
-
-   ```
-
-3. Check ExternalSecret status:
-
-   ```bash
-
-
-   kubectl get externalsecrets -n core-argocd
-
-
-   ```
-
-If pods are failing:
-
-1. Check argocd-server logs:
-
-   ```bash
-
-
-   kubectl logs -n core-argocd deployment/argocd-server
-
-
-   ```
-
-2. Verify secrets were created:
-
-   ```bash
-
-
-   kubectl get secrets -n core-argocd
-
-
-   ```
-## ArgoCD Configuration - [commit 0dc4dc4](https://github.com/FailureToLoad/homelab-cluster/commit/0dc4dc474c53dd757508c1c8af8524df78a7bb6d)
-
-In order for ArgoCD to manage the cluster it needs to know where to source manifests from and what values to apply. At a basic level it does this via [applications](https://argo-cd.readthedocs.io/en/stable/user-guide/multiple_sources/). An application is basically ArgoCD's abstraction for a manifest and its supporting resources. I prefer to work directly with application files due to the sense of control it gives me, but [application sets](https://argo-cd.readthedocs.io/en/stable/user-guide/application-set/) can be used to generate applications.  
-
-In this commit, the repo takes on a pretty drastic change. Most of the make file commands get dropped and even some of the go code is deleted to reflect that we now trust ArgoCD to manage our cluster.
-
-In a [later commit](https://github.com/FailureToLoad/homelab-cluster/commit/e90edfd72d9ceee57a991fa5d2178ce0090862da) I caught a problem with my deployment ordering and applied sync waves. Sync waves let you declare the order your applications follow when syncing happens. I applied the following waves.
-
-- 0: namespaces
-- 1: cilium, external-secrets, 
-- 2: cert-manager, argocd, tailscale, metrics-server, longhorn
-- 3: grafana, loki, prometheus, alloy
-- 4: my own applications
-
-Secrets are associated with namespaces so I usually define them together which means I need namespaces to always be the first to deploy changes. Everything else is just what made sense at the time, you could easily simplify this down to just being namespaces in wave 0 and everything else in wave 1. 
+1. **namespaces** - Creates all required namespaces with ExternalSecrets
+2. **cert-manager** - TLS certificate management
+3. **cilium** - CNI and certificate resources
+4. **external-secrets** - Secrets synchronization from Bitwarden
+5. **tailscale** - Tailscale operator for secure access
 
 ## Basic Process for Adding New Apps
 
-1. Define your application file in `cluster/apps`and add it to `cluster/apps/kustomization.yaml`
-1. If you need a new namespace, define it in `cluster/namespaces` and add it to `cluster/namespaces/kustomization.yaml`
-1. If your app needs extra resources, define them in `cluster/resources/appname/`, then reference them from your application file
+### Directory Structure
 
-### Resources I Added
+These are the basic files needed for an app.
 
-- metrics-server for enabling commands such as `kubectl top` which gives convenient at-a-glance resource usage 
-- longhorn for enabling the usage of PVCs
-- grafana/loki/prometheus with alloy data collectors for centralized logging and metrics
+```text
+cluster/
+├── namespaces/
+│   ├── kustomization.yaml                 # Bundles all the namespaces
+│   └── yourappname.yaml                         # Name of your namespace + optional ExternalSecrets
+├── apps/yourappname/
+│   ├── kustomization.yaml                 # Bundles all resources
+│   └── helmrelease.yaml / deployment.yaml # Describes how to deploy the resource
+└── flux-system/
+    ├── apps.yaml                          # References the app's kustomization so flux knows to deploy it
+    └── helm-repositories.yaml             # Tracks helm repos used in the cluster
+```
 
-I didn't feel like getting into using cloud storage for my observability stack so I added longhorn to define PVCs. 
+### Steps
+
+1. Create namespace file at `cluster/namespaces/yourappname.yaml` with the Namespace resource and any ExternalSecrets needed
+
+   - Note: its not required to bundle the secrets this way, I just prefer to keep the secrets with the namespace since my step 1 is always syncing namespaces
+
+1. Add namespace to kustomization in `cluster/namespaces/kustomization.yaml`
+1. Create app directory at `cluster/apps/myapp/` with a `kustomization.yaml` listing your resources
+1. Add Flux Kustomization to `cluster/flux-system/apps.yaml` with appropriate `dependsOn` entries
+
+If you're using a helm chart, add a `helmrelease.yaml` to `apps/yourappname` that describes all the values and pins the chart version. Then make sure to add an entry in `cluster/flux-system/helm-repositories.yaml` for the helm chart you're using.
+
+If you're using anything other than a helm chart just make sure all the resources that define your app are referenced in your app's `kustomization.yaml`.  
+
+Once you're ready to deploy, just push and flux will eventually pick up the changes. You can also force a reconcile with `flux reconcile kustomization flux-system --with-source`.
