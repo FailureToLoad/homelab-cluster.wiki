@@ -6,6 +6,14 @@ For exposing apps to the open internet (please be careful) read the [[Exposing H
 
 ## Decision Log
 
+### 2025.12.08
+
+#### Flux
+
+I'd been running into an issue with ArgoCD where my apps would get stuck in infinite sync loops. Rather than continue to pull my hair out trying to work out how to use progressive sync and wave ordering, I decided to evaluate Flux.
+
+Flux is all command line based but achieves the same result as ArgoCD - gitops management of a cluster. I've been having a much better experience with it so far since it allows you to directly declare dependencies via the `dependsOn` attribute.  
+
 ### 2025.12.03
 
 #### Namespace Oriented ArgoCD Applications - [f95b898](https://github.com/FailureToLoad/homelab-cluster/commit/f95b8981384398c45b7a39c9e67cc650ccd5fe3c)
