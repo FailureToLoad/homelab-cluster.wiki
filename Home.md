@@ -14,6 +14,8 @@ I'd been running into an issue with ArgoCD where my apps would get stuck in infi
 
 Flux is all command line based but achieves the same result as ArgoCD - gitops management of a cluster. I've been having a much better experience with it so far since it allows you to directly declare dependencies via the `dependsOn` attribute.  
 
+All wiki pages have been updated to reflect this shift.
+
 ### 2025.12.03
 
 #### Namespace Oriented ArgoCD Applications - [f95b898](https://github.com/FailureToLoad/homelab-cluster/commit/f95b8981384398c45b7a39c9e67cc650ccd5fe3c)
