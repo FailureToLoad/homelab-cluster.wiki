@@ -1,31 +1,44 @@
-## Observability Stack
+I don't like hopping from pod to pod to get logs, I prefer centralizing them. To that end, I really adore Grafana. Once you adjust to its log query structure it is fairly wonderful. It does need a bit of configuration to be useful though. As always, you can just swipe my configuration from the repo, but pay special attention to [this rule in alloy](https://github.com/FailureToLoad/homelab-cluster/blob/ee0afbab28842fa1408a821580b2cfb6e8d6ba18/cluster/apps/alloy/helmrelease.yaml#L48). It configures a label to be able to query logs by namespace.  
 
-I don't like hopping from pod to pod to get logs, I prefer centralizing them. To that end, I really adore Grafana. Once you adjust to its log query structure it is fairly wonderful. It does need a bit of configuration to be useful though. As always, you can just swipe my configuration from the repo, but pay special attention to [this rule in alloy](https://github.com/FailureToLoad/homelab-cluster/blob/dc47ca961dc9c0031a99229f0e1fcfd7ec8db506/cluster/resources/alloy/values.yaml#L29). It configures a label to be able to query logs by namespace.  
+You can get pretty fancy depending on your use case. At a previous job I was able to establish a schema for our application's structured logging which enabled performing ingest transformation from log lines to structured metadata. My current projects are too loosey-goosey to commit to that, but I highly recommend it if you want more easily searchable logs.
 
-You can get pretty fancy depending on your use case. At a previous job I was able to establish a schema for our application's structured logging which enabled performing ingest transformation from log lines to structured metadata. My current projects are too loosey-goosey to commit to that, but I highly recommend it if you want more easily searchable logs. 
+## Components
 
-### Observability Namespace
+| Component | Description | Location |
+|-----------|-------------|----------|
+| Prometheus | Metrics collection | `cluster/apps/prometheus/helmrelease.yaml` |
+| Loki | Log aggregation | `cluster/apps/loki/helmrelease.yaml` |
+| Alloy | Log/metrics shipper | `cluster/apps/alloy/helmrelease.yaml` |
+| Grafana | Visualization | `cluster/apps/grafana/helmrelease.yaml` |
 
-- cluster/namespaces/core-observe.yaml
+## Namespace & Secrets
+
+| Resource | Location |
+|----------|----------|
+| Namespace + Grafana ExternalSecret | `cluster/namespaces/core-observe.yaml` |
 
 I run it with auth shut off since I expose it over tailscale but as a paranoid measure I still set the admin user and admin password for grafana.
 
-#### Observability Secrets
+### Required Secrets (in Bitwarden)
 
-- grafana-admin-user
-- grafana-admin-password
+- `grafana-admin-user`
+- `grafana-admin-password`
 
-### Observability Applications
+## Flux Kustomizations
 
-- cluster/apps/core-alloy.yaml
-- cluster/apps/core-grafana.yaml
-- cluster/apps/core-loki.yaml
-- cluster/apps/core-prometheus.yaml
+All defined in `cluster/flux-system/apps.yaml`:
 
-### Observability Resources
+| Kustomization | Dependencies |
+|---------------|--------------|
+| `prometheus` | `longhorn` |
+| `loki` | `longhorn` |
+| `alloy` | `prometheus`, `loki` |
+| `grafana` | `prometheus`, `loki`, `external-secrets`, `tailscale` |
 
-- cluster/resources/alloy/values.yaml
-- cluster/resources/grafana/ingress.yaml
-- cluster/resources/grafana/values.yaml
-- cluster/resources/loki/values.yaml
-- cluster/resources/prometheus/values.yaml
+## Ingress
+
+Grafana is exposed via Tailscale at `https://grafana.<your-tailnet>.ts.net`
+
+| Resource | Location |
+|----------|----------|
+| Grafana Ingress | `cluster/apps/grafana/ingress.yaml` |
