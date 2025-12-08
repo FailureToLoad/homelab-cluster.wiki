@@ -34,8 +34,9 @@ The tunnel provides a secure outbound-only connection from the cluster to Cloudf
 
 | Component | Location |
 |-----------|----------|
-| Deployment | `cluster/resources/cloudflared/deployment.yaml` |
-| Namespace + Secrets | `cluster/namespaces/core-networking.yaml` |
+| Deployment | `cluster/apps/cloudflared/deployment.yaml` |
+| Namespace + Secrets | `cluster/namespaces/edge.yaml` |
+| Flux Kustomization | `cluster/flux-system/apps.yaml` (cloudflared) |
 
 ---
 
@@ -47,10 +48,10 @@ Traefik handles all routing for externally-exposed services using IngressRoute C
 
 | Component | Location |
 |-----------|----------|
-| Helm Chart | `cluster/apps/core-traefik.yaml` |
-| Values | `cluster/resources/traefik/values.yaml` |
-| Origin CA | `cluster/resources/traefik/origin-ca.yaml` |
-| Dashboard Ingress | `cluster/resources/traefik/ingress.yaml` |
+| HelmRelease | `cluster/apps/traefik/helmrelease.yaml` |
+| Dashboard Ingress | `cluster/apps/traefik/ingress.yaml` |
+| Application Routes | `cluster/apps/traefik/routes.yaml` |
+| Flux Kustomization | `cluster/flux-system/apps.yaml` (traefik) |
 
 ### Key Configuration Choices
 
@@ -85,11 +86,11 @@ TLS usually terminates at the tunnel, but I'm paranoid and wanted true end-to-en
 
 | Component | Location |
 |-----------|----------|
-| Issuer CRDs | `cluster/apps/core-origin-ca-issuer-crds.yaml` |
-| Issuer Controller | `cluster/apps/core-origin-ca-issuer.yaml` |
-| Values | `cluster/resources/origin-ca-issuer/values.yaml` |
-| OriginIssuer + Certs | `cluster/resources/traefik/origin-ca.yaml` |
-| API Token Secret | `cluster/namespaces/core-networking.yaml` |
+| CRDs (GitRepository) | `cluster/apps/origin-ca-issuer-crds/crds.yaml` |
+| HelmRelease | `cluster/apps/origin-ca-issuer/helmrelease.yaml` |
+| OriginIssuer + Certs | `cluster/apps/cloudflare-certs/certificates.yaml` |
+| API Token Secret | `cluster/namespaces/edge.yaml` |
+| Flux Kustomizations | `cluster/flux-system/apps.yaml` (origin-ca-issuer-crds, origin-ca-issuer, cloudflare-certs) |
 
 ---
 
@@ -125,16 +126,18 @@ The Origin CA Issuer needs an API token to request certificates from Cloudflare.
 
 #### Deploy Resources
 
-Make sure all the resources detailed in this doc have been deployed. Deploy order should be something along the lines of:
+Make sure all the resources detailed in this doc have been deployed. Flux handles deploy order via dependencies:
 
-1. Origin CA Issuer CRDs
-1. Origin CA Issuer Controller
-1. Traefik
-1. cloudflared
+1. `namespaces` (creates edge namespace + secrets)
+2. `origin-ca-issuer-crds` (CRDs from upstream GitHub)
+3. `origin-ca-issuer` (controller)
+4. `cloudflare-certs` (OriginIssuer + Certificate)
+5. `traefik` (reverse proxy)
+6. `cloudflared` (tunnel)
 
 ### Step 1: Certificate
 
-Add your cert details to `cluster/resources/traefik/origin-ca.yaml`:
+Add your cert details to `cluster/apps/cloudflare-certs/certificates.yaml`:
 
 ```yaml
 ---
@@ -142,7 +145,7 @@ apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
   name: example-wildcard
-  namespace: core-networking
+  namespace: edge
 spec:
   secretName: example-wildcard-tls
   dnsNames:
@@ -158,16 +161,16 @@ spec:
 
 ### Step 2: IngressRoute
 
-Create or add to an IngressRoute in the resource folder of your application. For example, my app declares its route at `cluster/resources/datamonster/ingress.yaml`.
+Add your IngressRoute to `cluster/apps/traefik/routes.yaml`.
 
-The IngressRoute must be in the same namespace as Traefik (`core-networking` for me). Traefik only watches for IngressRoutes in its own namespace. The `allowCrossNamespace` setting lets routes *target* services in other namespaces, but the route itself must be discoverable by Traefik.
+The IngressRoute must be in the `edge` namespace (where Traefik lives). Traefik only watches for IngressRoutes in its own namespace. The `allowCrossNamespace` setting lets routes *target* services in other namespaces, but the route itself must be discoverable by Traefik.
 
 ```yaml
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
   name: my-service
-  namespace: core-networking
+  namespace: edge
 spec:
   entryPoints:
     - websecure
@@ -187,7 +190,7 @@ spec:
 First, get your traefik service DNS endpoint.
 
 ```bash
-kubectl get svc traefik -n core-networking -o jsonpath='{.metadata.name}.{.metadata.namespace}.svc.cluster.local:{.spec.ports[?(@.name=="websecure")].port}'
+kubectl get svc traefik -n edge -o jsonpath='{.metadata.name}.{.metadata.namespace}.svc.cluster.local:{.spec.ports[?(@.name=="websecure")].port}'
 ```
 
 In the [Cloudflare One dashboard](https://one.dash.cloudflare.com):
@@ -205,7 +208,7 @@ In the [Cloudflare One dashboard](https://one.dash.cloudflare.com):
 1. Service
 
    - Type: HTTPS
-   - URL: Your traefik service endpoint. This is mine: `traefik.core-networking.svc.cluster.local`
+   - URL: Your traefik service endpoint. This is mine: `traefik.edge.svc.cluster.local`
 
 1. Expand Additional Application Settings
 1. Expand TLS Settings
@@ -213,7 +216,12 @@ In the [Cloudflare One dashboard](https://one.dash.cloudflare.com):
 
 ### Step 4: Commit and Deploy
 
-Push to the repo. ArgoCD will sync the changes.
+Push to the repo. Flux will sync the changes.
+
+```bash
+git add . && git commit -m "Add new service route" && git push
+flux reconcile kustomization flux-system --with-source
+```
 
 ---
 
